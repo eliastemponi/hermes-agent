@@ -126,9 +126,22 @@ def _resolve_codex_usage_url(base_url: str) -> str:
 
 def _fetch_codex_account_usage() -> Optional[AccountUsageSnapshot]:
     creds = resolve_codex_runtime_credentials(refresh_if_expiring=True)
-    token_data = _read_codex_tokens()
-    tokens = token_data.get("tokens") or {}
-    account_id = str(tokens.get("account_id", "") or "").strip() or None
+
+    # Codex credentials may live only in credential_pool.openai-codex (for
+    # example when added via `hermes auth add openai-codex`).  The runtime
+    # resolver above already supports that, but the old usage path still read
+    # the singleton providers.openai-codex state unconditionally, which made
+    # /usage silently omit account limits for pool-only installs.  Treat the
+    # account id as optional and best-effort; the WHAM usage endpoint accepts
+    # a bearer token without the ChatGPT-Account-Id header.
+    account_id = None
+    try:
+        token_data = _read_codex_tokens()
+        tokens = token_data.get("tokens") or {}
+        account_id = str(tokens.get("account_id", "") or "").strip() or None
+    except Exception:
+        account_id = None
+
     headers = {
         "Authorization": f"Bearer {creds['api_key']}",
         "Accept": "application/json",
